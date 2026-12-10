@@ -569,4 +569,6 @@ void dump_device_tree(fdt_header* dt) {
         }
         parse_context.next_token();
     }
+
+    std::print("[DevTree]: dump complete\n");
 }
