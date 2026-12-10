@@ -770,6 +770,14 @@ el1_landing_pad:
     msr vbar_el1, x0
     isb
 
+    // Floating point/SIMD instruction enable
+    // Without this, using q registers will cause a trap
+    mrs x0, cpacr_el1
+    // Set FPEN bits [21:20] = 0b11 (no trap at EL1 or EL0)
+    orr x0, x0, #(3 << 20)
+    msr cpacr_el1, x0
+    isb
+
     mov x0, #'*'
     bl asm_meson_uart_char
 
