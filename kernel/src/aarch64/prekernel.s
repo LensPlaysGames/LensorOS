@@ -688,6 +688,9 @@ init_paging:
 
     bl asm_uart_newl
 
+    // SKIP PAGE TABLE PRINTING
+    b skip_uart_pagemap
+
     // print page tables to UART...
     adrp x0, id_l0
     add x0, x0, :lo12:id_l0
@@ -717,6 +720,8 @@ init_paging:
     cmp x0, x3
     b.ne 1b
     add sp, sp, #16
+
+skip_uart_pagemap:
 
     // If at EL2, drop to EL1 so that we are actually in the environment we think we are.
     // basically, this is the transition from "UEFI Identity Maps" to "EL1 MMU Off".

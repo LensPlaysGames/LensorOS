@@ -294,6 +294,12 @@ void parse_device_tree(fdt_header* dt) {
                         uart_base_address = (uart_base_address - parent_frame.translate_address) + parent_frame.range_address;
                 }
 
+                std::print(
+                    "UART Base Address (device tree): {:#x}\n",
+                    uart_base_address);
+
+                hang();
+
                 // Map uart MMIO starting at
                 //   uart_base_address until offset fdtstack[current_fdtstack_index].size
                 auto memory_handle = Memory::active_memory_space();
@@ -451,15 +457,15 @@ void dump_device_tree(fdt_header* dt) {
                 if (property_name == "compatible"
                     or property_name == "status"
                     or property_name == "device_type"
-                    or property_name == "clock-names"
-                    or property_name == "clock-output-names"
+                    or property_name.ends_with("-names")
                     or property_name == "stdout-path"
                     or property_name == "model")
                     property_value_type = property_value_type_t::stringlist;
 
                 if (property_name == "reg") {
                     auto& parent_frame = fdtstack[current_fdtstack_index - 1];
-                    const auto expected_byte_size = parent_frame.address_cells * sizeof(uint32_t) + parent_frame.size_cells * sizeof(uint32_t);
+                    const auto expected_byte_size = parent_frame.address_cells * sizeof(uint32_t)
+                                                    + parent_frame.size_cells * sizeof(uint32_t);
                     if (property.data_byte_size >= expected_byte_size) {
                         auto& current_frame = fdtstack[current_fdtstack_index];
 
@@ -571,4 +577,138 @@ void dump_device_tree(fdt_header* dt) {
     }
 
     std::print("[DevTree]: dump complete\n");
+}
+
+void* probe_device_tree(fdt_header* dt, std::string_view compatible) {
+    if (dt == nullptr) return nullptr;
+
+    auto* base = (u8*)dt;
+    auto* strings = base + big_endian_to_cpu(dt->off_dt_strings);
+    auto* structure = base + big_endian_to_cpu(dt->off_dt_struct);
+    auto structure_byte_size = big_endian_to_cpu(dt->size_dt_struct);
+    auto strings_byte_size = big_endian_to_cpu(dt->size_dt_strings);
+
+    auto parse_context = fdt_structure_parse_context(
+        structure,
+        strings,
+        structure_byte_size,
+        strings_byte_size);
+
+    std::string_view current_compatible{""};
+
+    fdt_stackframe fdtstack[24]{};
+    size_t current_fdtstack_index{0};
+
+    while ((int)parse_context.current.type != FDT_END) {
+        switch (parse_context.current.type) {
+            case FDTTokenType::BEGIN_NODE: {
+                ++current_fdtstack_index;
+                fdtstack[current_fdtstack_index] = {};
+                auto& new_frame = fdtstack[current_fdtstack_index];
+                auto& parent_frame = fdtstack[current_fdtstack_index - 1];
+                new_frame.address_cells = parent_frame.address_cells;
+                new_frame.size_cells = parent_frame.size_cells;
+            } break;
+            case FDTTokenType::END_NODE: {
+                if (current_compatible.contains(compatible)) {
+                    uintptr_t base_address = fdtstack[current_fdtstack_index].address;
+
+                    for (size_t i = current_fdtstack_index; i; --i) {
+                        auto& parent_frame = fdtstack[i - 1];
+                        if (
+                            parent_frame.has_range
+                            and (not parent_frame.is_passthrough)
+                            and base_address >= parent_frame.translate_address
+                            and base_address < (parent_frame.translate_address + parent_frame.range_size)) {
+                            base_address = (base_address - parent_frame.translate_address) + parent_frame.range_address;
+                        }
+                    }
+
+                    // TODO: map address (probably as MMIO)
+
+                    return (void*)base_address;
+                }
+
+                current_compatible = "";
+
+                if (current_fdtstack_index > 0)
+                    --current_fdtstack_index;
+            } break;
+            case FDTTokenType::PROPERTY: {
+                auto& property = parse_context.current.property;
+
+                // determine type of property's value for best human-readability/output.
+                const auto property_name = property.name_string();
+
+                if (property_name == "reg") {
+                    auto& parent_frame = fdtstack[current_fdtstack_index - 1];
+                    const auto expected_byte_size = parent_frame.address_cells * sizeof(uint32_t)
+                                                    + parent_frame.size_cells * sizeof(uint32_t);
+                    if (property.data_byte_size >= expected_byte_size) {
+                        auto& current_frame = fdtstack[current_fdtstack_index];
+
+                        auto* regdata = (uint32_t*)property.data;
+                        for (uint i = 0; i < parent_frame.address_cells; ++i) {
+                            uint32_t cell = big_endian_to_cpu(regdata[i]);
+                            current_frame.address = (((uintptr_t)current_frame.address) << 32) | cell;
+                        }
+                        regdata += parent_frame.address_cells;
+                        for (uint i = 0; i < parent_frame.size_cells; ++i) {
+                            uint32_t cell = big_endian_to_cpu(regdata[i]);
+                            current_frame.size = (((uintptr_t)current_frame.size) << 32) | cell;
+                        }
+                    }
+                }
+                else if (property_name == "ranges") {
+                    auto& current_frame = fdtstack[current_fdtstack_index];
+                    auto& parent_frame = fdtstack[current_fdtstack_index - 1];
+                    current_frame.has_range = true;
+
+                    const auto expected_byte_size = current_frame.address_cells * sizeof(uint32_t)
+                                                    + parent_frame.address_cells * sizeof(uint32_t)
+                                                    + current_frame.size_cells * sizeof(uint32_t);
+
+                    if (property.data_byte_size == 0) {
+                        current_frame.is_passthrough = true;
+                    }
+                    else if (property.data_byte_size >= expected_byte_size) {
+                        auto* rangesdata = (uint32_t*)property.data;
+                        for (uint i = 0; i < current_frame.address_cells; ++i) {
+                            uint32_t cell = big_endian_to_cpu(rangesdata[i]);
+                            current_frame.translate_address = (current_frame.translate_address << 32) | cell;
+                        }
+                        rangesdata += current_frame.address_cells;
+
+                        for (uint i = 0; i < parent_frame.address_cells; ++i) {
+                            uint32_t cell = big_endian_to_cpu(rangesdata[i]);
+                            current_frame.range_address = (current_frame.range_address << 32) | cell;
+                        }
+                        rangesdata += parent_frame.address_cells;
+
+                        for (uint i = 0; i < current_frame.size_cells; ++i) {
+                            uint32_t cell = big_endian_to_cpu(rangesdata[i]);
+                            current_frame.range_size = (current_frame.range_size << 32) | cell;
+                        }
+                    }
+                }
+                else if (property_name == "#address-cells") {
+                    fdtstack[current_fdtstack_index].address_cells = parse_context.current.property.as_u32();
+                }
+                else if (property_name == "#size-cells") {
+                    fdtstack[current_fdtstack_index].size_cells = parse_context.current.property.as_u32();
+                }
+                else if (property_name == "compatible") {
+                    current_compatible = property.as_string();
+                }
+            } break;
+
+            case FDTTokenType::NOP:
+            case FDTTokenType::NONE:
+            case FDTTokenType::END:
+                break;
+        }
+        parse_context.next_token();
+    }
+
+    return nullptr;
 }

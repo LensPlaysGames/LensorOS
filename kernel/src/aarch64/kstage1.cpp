@@ -8,6 +8,9 @@
 #include <panic.h>
 #include <uart.h>
 
+#include <print>
+#include <string_view>
+
 void kstage1(uintptr_t base, BootInfo* bInfo) {
     KERNEL_PHYSICAL = (uintptr_t)base;
 
@@ -15,16 +18,6 @@ void kstage1(uintptr_t base, BootInfo* bInfo) {
     UART::initialize();
     UART::out_raw('^');
     UART::outc('\n');
-
-    UART::out((uintptr_t)bInfo);
-    UART::outc('\n');
-
-    UART::out((uintptr_t)bInfo->map);
-    UART::outc('\n');
-
-    std::print("!LensorOS Testing!\n");
-
-    std::print("!LensorOS {} Testing!\n", 12345);
 
     std::print("LensorOS Kernel loaded at {:#x}\n", base);
 
@@ -50,6 +43,9 @@ void kstage1(uintptr_t base, BootInfo* bInfo) {
     fdt_header& fdt = *(fdt_header*)bInfo->devices;
     std::print("device tree: {}\n", bInfo->devices);
     dump_device_tree(&fdt);
+
+    auto* interrupt_controller = probe_device_tree(&fdt, "arm,gic-400");
+    std::print("interrupt controller: {}\n", interrupt_controller);
 
     hang();
 }

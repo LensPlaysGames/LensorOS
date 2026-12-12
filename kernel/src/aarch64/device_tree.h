@@ -22,6 +22,8 @@
 
 #include <integers.h>
 
+#include <string_view>
+
 /// fdt -> Flattened Device Tree
 
 typedef struct fdt_header {
@@ -424,7 +426,7 @@ typedef struct fdt_property_header {
 ///   device to be used for boot console input. If the character “:” is
 ///   present in the value it terminates the path. The value may be an alias.
 
-void parse_device_tree(fdt_header* dt);
 void dump_device_tree(fdt_header* dt);
+void* probe_device_tree(fdt_header* dt, std::string_view compatible);
 
 #endif /* LENSOROS_DEVICE_TREE_H */
