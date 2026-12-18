@@ -32,6 +32,10 @@ When userspace =write()='s to the socket, the payload is wrapped in the appropri
 
 When we recieve an IPv4 packet in the network subsystem, we need to look up any relevant open sockets (by address) and send the packet there.
 
+* Meta/Build: Everything Out Of Tree
+
+Right now, there are artifacts collected for intermediate processes of the build and package process that are shared between build trees. This can make CMake confused because one already exists, but it's actually for the wrong architecture---that sort of thing.
+
 * MOAR Ports
 Low Priority
 
