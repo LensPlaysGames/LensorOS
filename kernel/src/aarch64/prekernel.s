@@ -738,9 +738,19 @@ skip_uart_pagemap:
     b 1b // hang if unexpected exception level
 
 from_el2:
+    // HCR -> Hypervisor Configuration Register
     mov x0, #(1 << 31)    // Set Bit 31 (RW = 1)
     msr hcr_el2, x0
 
+    // Enable EL1 access to physical counter and timer
+    mrs x0, cnthctl_el2
+    orr x0, x0, #3
+    msr cnthctl_el2, x0
+    // Zero out virtual timer offset
+    msr cntvoff_el2, xzr
+
+    // Set saved program status register
+    // Configures EL1 to use SP_EL1
     mov x0, #0x3c5
     msr spsr_el2, x0
 
@@ -776,6 +786,7 @@ el1_landing_pad:
     isb
 
     // Floating point/SIMD instruction enable
+    // Enable FP/SIMD at EL1/EL0 (FPEN = 0b11 in bits [21:20])
     // Without this, using q registers will cause a trap
     mrs x0, cpacr_el1
     // Set FPEN bits [21:20] = 0b11 (no trap at EL1 or EL0)
