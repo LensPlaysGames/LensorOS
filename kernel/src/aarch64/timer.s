@@ -18,6 +18,7 @@
 
 .extern handle_irq
 
+.global dispatch_irq
 dispatch_irq:
     // Allocate 272 bytes (34 * 8 bytes, 16-byte aligned)
     sub sp, sp, #272
