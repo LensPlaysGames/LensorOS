@@ -48,6 +48,14 @@
       "displayName": "Clang Toolchain -- aarch64",
       "description": "Build for aarch64 using the Clang toolchain",
       "cacheVariables": { "ARCH": "aarch64" }
+    },
+    {
+      "name": "lafrite-aarch64-clang",
+      "inherits": ["aarch64-clang"],
+      "binaryDir": "${sourceDir}/buildclang_aarch64_lafrite",
+      "displayName": "Clang Toolchain -- aarch64 for libre computer la frite aml-s805x-ac",
+      "description": "Build for aarch64 for libre computer la frite aml-s805x-ac using the Clang toolchain",
+      "cacheVariables": { "MACHINE": "LAFRITE" }
     }
   ],
   "buildPresets": [
@@ -66,6 +74,10 @@
     {
       "name": "buildclang_aarch64",
       "configurePreset": "aarch64-clang"
+    },
+    {
+      "name": "buildclang_aarch64_lafrite",
+      "configurePreset": "lafrite-aarch64-clang"
     }
   ]
 }

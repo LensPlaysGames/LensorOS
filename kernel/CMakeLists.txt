@@ -161,16 +161,28 @@ if (${ARCH} MATCHES "x86_64")
     src/x86_64/virtual_memory_manager.cpp
   )
 elseif(${ARCH} MATCHES "aarch64")
+
   target_sources(
     Kernel PRIVATE
     src/aarch64/cpu.cpp
     src/aarch64/device_tree_dump.cpp
     src/aarch64/kstage1.cpp
     src/aarch64/time.cpp
-    src/aarch64/uart_meson.cpp
-    # src/aarch64/uart_primecell.cpp
     src/aarch64/virtual_memory.cpp
   )
+
+  if (${MACHINE} MATCHES "LAFRITE")
+    target_sources(
+      Kernel PRIVATE
+      src/aarch64/uart_meson.cpp
+    )
+  else()
+    target_sources(
+      Kernel PRIVATE
+      src/aarch64/uart_primecell.cpp
+    )
+  endif()
+
 endif()
 set_target_properties( Kernel PROPERTIES OUTPUT_NAME kernel.elf )
 target_compile_definitions(

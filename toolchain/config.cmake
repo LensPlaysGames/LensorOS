@@ -41,10 +41,16 @@ set(
 set_property(
   CACHE MACHINE
   PROPERTY STRINGS
+  # Generic personal computer
   "PC"
+
+  # Emulators
   "QEMU"
   "VBOX"
   "VMWARE"
+
+  # libre computer (libretech) aml-s805x-ac La Frite credit card computer
+  "LAFRITE"
 )
 option(
   HIDE_UART_COLOR_CODES
