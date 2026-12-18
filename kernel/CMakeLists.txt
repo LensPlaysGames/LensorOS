@@ -92,6 +92,7 @@ elseif(${ARCH} MATCHES "aarch64")
     src/aarch64/prekernel_map_hi.s
     src/aarch64/prekernel_map_lo.s
     src/aarch64/scheduler.s
+    src/aarch64/timer.s
   )
 endif()
 
