@@ -1,4 +1,5 @@
 #include <aarch64/device_tree.h>
+#include <aarch64/gic400.h>
 #include <aarch64/uart.h>
 #include <kstage1.h>
 #include <memory/api.h>
@@ -44,8 +45,10 @@ void kstage1(uintptr_t base, BootInfo* bInfo) {
     std::print("device tree: {}\n", bInfo->devices);
     dump_device_tree(&fdt);
 
-    auto* interrupt_controller = probe_device_tree(&fdt, "arm,gic-400");
-    std::print("interrupt controller: {}\n", interrupt_controller);
+    auto* interrupt_controller_base = probe_device_tree(&fdt, "arm,gic-400");
+    std::print("interrupt controller: {}\n", interrupt_controller_base);
 
     hang();
+
+    GIC400InterruptController gic{(uintptr_t)interrupt_controller_base};
 }
