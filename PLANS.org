@@ -6,6 +6,40 @@ Amlogix s805x-ac "La Frite" by Libre Computer (libretech)
 
 Aarch64. That's a jump. :)
 
+NOTE: Progress :)
+
+We have made it to C++ land. We have even got our physical memory manager up and running, and the heap going. So, we can use the STL in the kernel :).
+
+We have a few non-linear steps until we get DOOM on LensorOS on real metal.
+
+** GIC400 and ARM Timer
+
+The timer should drive the LensorOS scheduler. Kernel stacks in =SP_EL1=!
+
+NOTE: Need assembly routines to save/restore general program state! Kernel stack juggle.
+
+** xHCI USB Controller and BOT Protocol
+
+Load DOOM from a USB Mass Storage Device; the same one the bootloader loaded the kernel from :).
+
+Stick loaded ELF file into scheduler, and, /voila/.
+
+/Live image go brrrrr./
+
+*** Hardware Bring-Up
+- Ungate clocks using Meson clock controller from device tree, =clkc=.
+  This literally just means setting or clearing singular bits in an MMIO register.
+- Use the reset controller to reset the USB controller and USB PHY.
+  Instead of having bespoke ways to trigger each subset of the SoC to reset, there is a centralized /reset controller/.
+  We use this to send a reset pulse to the USB controller.
+- Configure each ports USB PHY, and the USB glue block.
+- Configure the DWC3 USB Controller to be ready to emulate xHCI.
+
+*** xHCI Init
+*** USB BOT Protocol StorageDeviceDriver
+*** BONUS: HID Keyboard Input Driver
+
+
 * Flesh out the Network Stack
 Medium Priority
 
