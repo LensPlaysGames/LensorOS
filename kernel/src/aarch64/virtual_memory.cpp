@@ -166,24 +166,24 @@ void map_region(
         if (((*depth2_entry_ptr & entry_large_page) == entry_large_page)) {
             uint64_t existing_large_entry = *depth2_entry_ptr;
             uintptr_t large_page_pa = existing_large_entry & entry_address_mask;
-            uint64_t large_page_flags = existing_large_entry
-                                        & ~entry_address_mask
-                                        & ~uint64_t(0b11);
+            uint64_t large_page_flags = (existing_large_entry
+                                         & (~entry_address_mask))
+                                        & (~uint64_t(0b11));
 
             // Allocate a new table for Depth 3
             auto new_table = Memory::request_memory(PAGE_SIZE);
             uint64_t* depth3_sub_table = (uint64_t*)new_table.address;
 
-            // Populate the new sub-table with 512 entries mapping out the original 2MB block cleanly
+            // Populate the new sub-table with 512 entries mapping out the original 2MB block
             for (int i = 0; i < 512; ++i) {
                 uintptr_t individual_page_pa = large_page_pa + (i * PAGE_SIZE);
                 depth3_sub_table[i] = (individual_page_pa & entry_address_mask)
                                       | large_page_flags
+                                      | entry_access
                                       | entry_page;
             }
 
             // Update Depth 2 entry to target new split table
-            // HERE
             *depth2_entry_ptr = (PhysicalAddress(new_table).address & entry_address_mask)
                                 | entry_next_table;
         }
