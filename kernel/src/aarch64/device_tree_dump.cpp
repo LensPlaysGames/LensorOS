@@ -28,6 +28,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 enum class FDTTokenType {
     NONE = 0,
@@ -595,6 +596,7 @@ void* probe_device_tree(fdt_header* dt, std::string_view compatible) {
         strings_byte_size);
 
     std::string_view current_compatible{""};
+    std::vector<std::string_view> compatible_stack{};
 
     fdt_stackframe fdtstack[24]{};
     size_t current_fdtstack_index{0};
@@ -608,6 +610,9 @@ void* probe_device_tree(fdt_header* dt, std::string_view compatible) {
                 auto& parent_frame = fdtstack[current_fdtstack_index - 1];
                 new_frame.address_cells = parent_frame.address_cells;
                 new_frame.size_cells = parent_frame.size_cells;
+
+                current_compatible = "";
+                compatible_stack.emplace_back(current_compatible);
             } break;
             case FDTTokenType::END_NODE: {
                 if (current_compatible.contains(compatible)) {
@@ -629,7 +634,12 @@ void* probe_device_tree(fdt_header* dt, std::string_view compatible) {
                     return (void*)base_address;
                 }
 
-                current_compatible = "";
+                if (compatible_stack.size()) {
+                    compatible_stack.pop_back();
+                    current_compatible = compatible_stack.back();
+                }
+                else
+                    current_compatible = "";
 
                 if (current_fdtstack_index > 0)
                     --current_fdtstack_index;
@@ -699,6 +709,7 @@ void* probe_device_tree(fdt_header* dt, std::string_view compatible) {
                 }
                 else if (property_name == "compatible") {
                     current_compatible = property.as_string();
+                    compatible_stack.back() = current_compatible;
                 }
             } break;
 
