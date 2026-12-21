@@ -177,10 +177,18 @@ elseif(${ARCH} MATCHES "aarch64")
       Kernel PRIVATE
       src/aarch64/uart_meson.cpp
     )
+    target_sources(
+      Assembly PRIVATE
+      src/aarch64/uart_meson.s
+    )
   else()
     target_sources(
       Kernel PRIVATE
       src/aarch64/uart_primecell.cpp
+    )
+    target_sources(
+      Assembly PRIVATE
+      src/aarch64/uart_primecell.s
     )
   endif()
 

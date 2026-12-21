@@ -16,6 +16,7 @@
 // You should have received a copy of the GNU General Public License
 // along with LensorOS. If not, see <https://www.gnu.org/licenses/>
 
+.extern asm_uart_char
 .extern map_kernel_identity
 .extern map_kernel_flexible
 .extern clean_dcache_range
@@ -57,35 +58,35 @@ exception_vectors:
     bl asm_uart_newl
 
     mov x0, #'X'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     bl asm_uart_newl
 
     mov x0, #'e'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'s'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'r'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mrs x0, esr_el1
     bl asm_x0_hex
     bl asm_uart_newl
 
     mov x0, #'f'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'a'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'r'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mrs x0, far_el1
     bl asm_x0_hex
     bl asm_uart_newl
 
     mov x0, #'e'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'l'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'r'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mrs x0, elr_el1
     bl asm_x0_hex
     bl asm_uart_newl
@@ -126,64 +127,6 @@ exception_vectors:
 // 4-byte alignment
 .align 2
 
-.global asm_meson_uart_char
-asm_meson_uart_char:
-    // Build frame
-    sub     sp, sp, #32
-    stp     x29, x30, [sp, #16]     // Store frame pointer + link register
-    add     x29, sp, #16
-    stp     x14, x15, [sp, #0]      // Save the scratch registers used below
-
-    // MESON: 0xc81004c0
-    movz x14, #0x04c0
-    movk x14, #0xc810, lsl #16
-
-    // Wait until UART FIFO is available
-1:
-    ldr w15, [x14, #0xc]
-    tst w15, #0x00200000
-    b.ne 1b
-
-    // Write to Hardware UART FIFO
-    str w0, [x14]
-    dsb sy
-    isb
-
-    // Restore frame
-    ldp     x14, x15, [sp, #0]
-    ldp     x29, x30, [sp, #16]
-    add     sp, sp, #32
-
-    ret
-
-.global asm_meson_uart_char
-asm_primecell_uart_char:
-    // Build frame
-    sub     sp, sp, #32
-    stp     x29, x30, [sp, #16]     // Store frame pointer + link register
-    add     x29, sp, #16
-    stp     x14, x15, [sp, #0]      // Save the scratch registers used below
-
-    // QEMU:  0x09000000
-    movz x14, #0x0900, lsl #16
-
-1:
-    ldr w15, [x14, #0x18]
-    tst w15, #0x00200000
-    b.ne 1b
-
-    // Write to Hardware UART FIFO
-    str w0, [x14]
-    dsb sy
-    isb
-
-    // Restore frame
-    ldp     x14, x15, [sp, #0]
-    ldp     x29, x30, [sp, #16]
-    add     sp, sp, #32
-
-    ret
-
 asm_uart_newl:
     sub     sp, sp, #32
     stp     x29, x30, [sp, #16]     // Store FP/LR
@@ -191,9 +134,9 @@ asm_uart_newl:
     stp     x0, x1, [sp, #0]
 
     mov     x0, #'\r'
-    bl      asm_meson_uart_char
+    bl      asm_uart_char
     mov     x0, #'\n'
-    bl      asm_meson_uart_char
+    bl      asm_uart_char
 
     ldp     x0, x1, [sp, #0]
     ldp     x29, x30, [sp, #16]
@@ -233,7 +176,7 @@ asm_x0_hex:
 
 .Lprint_char:
     // Call UART print
-    bl      asm_meson_uart_char
+    bl      asm_uart_char
 
     // Move to next nibble
     subs    x20, x20, #4            // Move right 4 bits (one nibble)
@@ -275,9 +218,9 @@ asm_uart_pagemap:
     mov     x0, x20
     bl      asm_x0_hex
     mov     x0, #' '
-    bl      asm_meson_uart_char
+    bl      asm_uart_char
     mov     x0, #' '
-    bl      asm_meson_uart_char
+    bl      asm_uart_char
     mov     x0, x24
     bl      asm_x0_hex
 
@@ -309,24 +252,7 @@ _start:
     // ------------------------------------------------------------------------
     msr daifset, 3
 
-    // QEMU:  0x09000000
-    // MESON: 0xc81004c0
-    // movz x14, #0x0900, lsl #16
-    movz x14, #0x04c0
-    movk x14, #0xc810, lsl #16
-1:
-    ldr w15, [x14, #0xc]
-    tst w15, #0x00200000
-    b.ne 1b
-
-    mrs x15, CurrentEL
-    ubfx x15, x15, #2, #2    // extract 2 bits starting at bit 2
-    add x15, x15, #'0'
-
-    str w15, [x14]
-    dsb sy
-    isb
-
+    // Store arguments for later
     mov x19, x0
     mov x20, x1
 
@@ -335,7 +261,6 @@ _start:
     // for virtual to physical conversion: sub <paddr>, <vaddr>, x21
     movz    x2, #0xffff, lsl #48  // x2 = virtual base (0xffff000000000000)
     sub     x21, x2, x0            // x21 = virtual base - physical base
-
     // ------------------------------------------------------------------------
     // Stack setup
     // ------------------------------------------------------------------------
@@ -423,54 +348,64 @@ _start:
 .map_not_found:
 
 
+    mov x0, #'e'
+    bl asm_uart_char
+    mov x0, #'l'
+    bl asm_uart_char
+    mrs x0, CurrentEL
+    ubfx x0, x0, #2, #2         // extract 2 bits starting at bit 2
+    add x0, x0, #'0'
+    bl asm_uart_char
+    bl asm_uart_newl
+
     mov x0, #'p'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'m'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'_'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mrs x0, ttbr0_el1
     bl asm_x0_hex
     bl asm_uart_newl
 
     mov x0, #'p'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'m'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'^'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mrs x0, ttbr1_el1
     bl asm_x0_hex
     bl asm_uart_newl
 
 
     mov x0, #'t'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'c'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'r'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mrs x0, tcr_el1
     bl asm_x0_hex
     bl asm_uart_newl
 
     mov x0, #'m'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'a'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'i'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mrs x0, mair_el1
     bl asm_x0_hex
     bl asm_uart_newl
 
     // print kernel image size in bytes
     mov x0, #'s'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'z'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #' '
-    bl asm_meson_uart_char
+    bl asm_uart_char
     adrp    x0, KERNEL_END
     add     x0, x0, :lo12:KERNEL_END
     adrp    x1, KERNEL_VIRTUAL
@@ -481,11 +416,11 @@ _start:
 
     // print kernel image size in bytes
     mov x0, #'s'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'z'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #' '
-    bl asm_meson_uart_char
+    bl asm_uart_char
     adrp    x0, KERNEL_END
     add     x0, x0, :lo12:KERNEL_END
     adrp    x1, KERNEL_VIRTUAL
@@ -778,7 +713,7 @@ el1_landing_pad:
     mrs x0, CurrentEL
     ubfx x0, x0, #2, #2
     add x0, x0, #'0'
-    bl asm_meson_uart_char
+    bl asm_uart_char
 
     adrp x0, exception_vectors
     add x0, x0, :lo12:exception_vectors
@@ -795,7 +730,7 @@ el1_landing_pad:
     isb
 
     mov x0, #'*'
-    bl asm_meson_uart_char
+    bl asm_uart_char
 
     // Configures the Memory Attribute Indirection Register.
     // The value 0xff04 defines two distinct memory attribute types in the
@@ -851,56 +786,56 @@ el1_landing_pad:
     msr ttbr1_el1, x1           // upper half (kernel map)
 
     mov x0, #'$'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     bl asm_uart_newl
 
     mov x0, #'p'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'m'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'_'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mrs x0, ttbr0_el1
     bl asm_x0_hex
     bl asm_uart_newl
 
     mov x0, #'p'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'m'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'^'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mrs x0, ttbr1_el1
     bl asm_x0_hex
     bl asm_uart_newl
 
 
     mov x0, #'t'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'c'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'r'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mrs x0, tcr_el1
     bl asm_x0_hex
     bl asm_uart_newl
 
     mov x0, #'m'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'a'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'i'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mrs x0, mair_el1
     bl asm_x0_hex
     bl asm_uart_newl
 
     mov x0, #'p'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'c'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #' '
-    bl asm_meson_uart_char
+    bl asm_uart_char
     adr x0, .     // program counter
     bl asm_x0_hex
     bl asm_uart_newl
@@ -939,7 +874,7 @@ el1_landing_pad:
     isb
 
     mov x0, #'*'
-    bl asm_meson_uart_char
+    bl asm_uart_char
 
     // --- STACK ADDRESS FIXUP ---
     // Calculate and apply the higher-half virtual offset to the stack pointer.
@@ -953,7 +888,7 @@ el1_landing_pad:
     mov sp, x3                   // Update the stack pointer
 
     mov x0, #'$'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     bl asm_uart_newl
 
     // --- THE HIGHER-HALF JUMP ---
@@ -966,11 +901,11 @@ kernel_virtual_entry:
     add x29, x29, x21 // update link register to maintain stacktrace
 
     mov x0, #'^'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'$'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     mov x0, #'$'
-    bl asm_meson_uart_char
+    bl asm_uart_char
     bl asm_uart_newl
 
     // Call the higher level kernel main function
