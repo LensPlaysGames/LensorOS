@@ -486,9 +486,14 @@ init_paging:
     mov     x3, x0                      // Save updated free pool tracker back to x4
 
     // Target 3: UART debug address
-    // movz    x0, #0x0900, lsl #16 // QEMU
-    movz    x0, #0x04c0
-    movk    x0, #0xc810, lsl #16
+    // FIXME FIXME FIXME
+    movz    x0, #0x0900, lsl #16 // QEMU
+    // FIXME FIXME FIXME
+    // movz    x0, #0x04c0
+    // FIXME FIXME FIXME
+    // movk    x0, #0xc810, lsl #16
+    // FIXME FIXME FIXME
+    // we need to get the address in a way that works across QEMU and LAFRITE builds...
 
     mov     x1, #4096
     // x1 = size in bytes to map

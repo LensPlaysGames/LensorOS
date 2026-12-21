@@ -15,7 +15,13 @@
 void kstage1(uintptr_t base, BootInfo* bInfo) {
     KERNEL_PHYSICAL = (uintptr_t)base;
 
-    UART::Base = 0xc81004c0;
+    // FIXME: Get prekernel UART base address some other way...
+    UART::Base
+#ifdef LAFRITE
+        = 0xc81004c0;
+#else
+        = 0x09000000;
+#endif
     UART::initialize();
     UART::out_raw('^');
     UART::outc('\n');
