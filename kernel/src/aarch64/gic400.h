@@ -14,7 +14,7 @@
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with LensorOS. If not, see <https://www.gnu.org/licenses
+ * along with LensorOS. If not, see <https://www.gnu.org/licenses>
  */
 
 #ifndef LENSOR_OS_AARCH64_GIC400_H
@@ -93,8 +93,8 @@ struct GIC400InterruptController {
     }
 
     void handle_irq() {
-        uint32_t iar = *gicc_ia();
-        uint32_t irq_id = iar & 0x3FF;
+        const uint32_t iar = *gicc_ia();
+        const uint32_t irq_id = iar & 0x3FF;
 
         // 1022 and 1023 are spurious interrupts; do not write EOIR for them
         if (irq_id >= 1020)
