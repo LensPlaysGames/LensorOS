@@ -580,7 +580,7 @@ void dump_device_tree(fdt_header* dt) {
     std::print("[DevTree]: dump complete\n");
 }
 
-void* probe_device_tree(fdt_header* dt, std::string_view compatible) {
+void* probe_device_tree(fdt_header* dt, std::string_view compatible, size_t index) {
     if (dt == nullptr) return nullptr;
 
     auto* base = (u8*)dt;
@@ -654,10 +654,13 @@ void* probe_device_tree(fdt_header* dt, std::string_view compatible) {
                     auto& parent_frame = fdtstack[current_fdtstack_index - 1];
                     const auto expected_byte_size = parent_frame.address_cells * sizeof(uint32_t)
                                                     + parent_frame.size_cells * sizeof(uint32_t);
-                    if (property.data_byte_size >= expected_byte_size) {
+                    auto index_offset = index
+                                        * (parent_frame.address_cells + parent_frame.size_cells)
+                                        * sizeof(uint32_t);
+                    if (property.data_byte_size >= index_offset + expected_byte_size) {
                         auto& current_frame = fdtstack[current_fdtstack_index];
 
-                        auto* regdata = (uint32_t*)property.data;
+                        auto* regdata = (uint32_t*)(property.data + index_offset);
                         for (uint i = 0; i < parent_frame.address_cells; ++i) {
                             uint32_t cell = big_endian_to_cpu(regdata[i]);
                             current_frame.address = (((uintptr_t)current_frame.address) << 32) | cell;
