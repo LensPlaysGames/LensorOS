@@ -97,6 +97,19 @@ namespace Memory {
 
 memory_space_handle startup_handle{0};
 
+static inline void invalidate_tlb_page(uintptr_t virtual_address) {
+    uint64_t page = (virtual_address >> 12) & 0x00000FFFFFFFFFFFULL;
+
+    asm volatile(
+        "dsb ishst\n\t"
+        "tlbi vaae1is, %0\n\t"
+        "dsb ish\n\t"
+        "isb\n\t"
+        :
+        : "r"(page)
+        : "memory");
+}
+
 void map_region(
     memory_space_handle handle,
     VirtualAddress virtual_address,
@@ -161,11 +174,16 @@ void map_region(
                                 | entry_flags
                                 | entry_large_page;
             offset += PAGE_SIZE_LARGE;
+
+            invalidate_tlb_page(va);
+
             continue;
         }
 
         // --- Handle Page Splitting ---
         if (((*depth2_entry_ptr & entry_page_or_table_bitmask) == entry_large_page)) {
+            invalidate_tlb_page(va);
+
             uint64_t existing_large_entry = *depth2_entry_ptr;
             uintptr_t large_page_pa = existing_large_entry & entry_address_mask;
             uint64_t large_page_flags = (existing_large_entry
@@ -205,6 +223,8 @@ void map_region(
                             | entry_flags
                             | entry_page;
         offset += PAGE_SIZE;
+
+        invalidate_tlb_page(va);
     }
 }
 
