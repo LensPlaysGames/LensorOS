@@ -108,48 +108,50 @@ struct GIC400InterruptController {
 
 private:
     volatile uint32_t* gicd_ctl() {
-        return (volatile uint32_t*)GICDBase + 0x00;
+        return (volatile uint32_t*)(GICDBase + 0x00);
     }
     volatile uint32_t* gicd_type() {
-        return (volatile uint32_t*)GICDBase + 0x04;
+        return (volatile uint32_t*)(GICDBase + 0x04);
     }
     volatile uint32_t* gicd_igroup(uint32_t n) {
-        return (volatile uint32_t*)GICDBase + 0x80 + (n * 4);
+        return (volatile uint32_t*)(GICDBase + 0x80 + (n * 4));
     }
     volatile uint32_t* gicd_isenable(uint32_t n) {
-        return (volatile uint32_t*)GICDBase + 0x100 + (n * 4);
+        return (volatile uint32_t*)(GICDBase + 0x100 + (n * 4));
     }
     volatile uint32_t* gicd_icenable(uint32_t n) {
-        return (volatile uint32_t*)GICDBase + 0x180 + (n * 4);
+        return (volatile uint32_t*)(GICDBase + 0x180 + (n * 4));
     }
     volatile uint32_t* gicd_icpend(uint32_t n) {
-        return (volatile uint32_t*)GICDBase + 0x280 + (n * 4);
+        return (volatile uint32_t*)(GICDBase + 0x280 + (n * 4));
     }
     volatile uint32_t* gicd_ipriority(uint32_t n) {
-        return (volatile uint32_t*)GICDBase + 0x400 + (n * 4);
+        return (volatile uint32_t*)(GICDBase + 0x400 + (n * 4));
     }
     volatile uint32_t* gicd_itargets(uint32_t n) {
-        return (volatile uint32_t*)GICDBase + 0x800 + (n * 4);
+        return (volatile uint32_t*)(GICDBase + 0x800 + (n * 4));
     }
     volatile uint32_t* gicd_icfg(uint32_t n) {
-        return (volatile uint32_t*)GICDBase + 0xc000 + (n * 4);
+        return (volatile uint32_t*)(GICDBase + 0xc000 + (n * 4));
     }
 
     volatile uint32_t* gicc_ctl() {
-        return (volatile uint32_t*)GICCBase + 0x00;
+        return (volatile uint32_t*)(GICCBase + 0x00);
     }
     volatile uint32_t* gicc_pm() {
-        return (volatile uint32_t*)GICCBase + 0x04;
+        return (volatile uint32_t*)(GICCBase + 0x04);
     }
     volatile uint32_t* gicc_bp() {
-        return (volatile uint32_t*)GICCBase + 0x08;
+        return (volatile uint32_t*)(GICCBase + 0x08);
     }
     volatile uint32_t* gicc_ia() {
-        return (volatile uint32_t*)GICCBase + 0x0c;
+        return (volatile uint32_t*)(GICCBase + 0x0c);
     }
     volatile uint32_t* gicc_eoi() {
-        return (volatile uint32_t*)GICCBase + 0x10;
+        return (volatile uint32_t*)(GICCBase + 0x10);
     }
 };
+
+extern GIC400InterruptController* gGIC;
 
 #endif  // LENSOR_OS_AARCH64_GIC400_H
