@@ -20,6 +20,7 @@
 .extern map_kernel_identity
 .extern map_kernel_flexible
 .extern clean_dcache_range
+.extern dispatch_irq
 
 .section .bss
 .align 12
@@ -93,9 +94,9 @@ exception_vectors:
 
     b . // spin here
 
-    // 0x280
+    // 0x280 (fires when interrupted inside the kernel)
     .align 7
-    b .
+    b dispatch_irq
 
     // 0x300
     .align 7
@@ -108,8 +109,11 @@ exception_vectors:
     // 0x400 (lower EL aarch64)
     .align 7
     b .
+
+    // 0x480 (fires when interrupted from userspace)
     .align 7
-    b .
+    b dispatch_irq
+
     .align 7
     b .
     .align 7

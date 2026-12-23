@@ -17,6 +17,7 @@
  * along with LensorOS. If not, see <https://www.gnu.org/licenses
  */
 
+#include <aarch64/gic400.h>
 #include <aarch64/interrupts.h>
 #include <interrupts/interrupts.h>
 
@@ -28,6 +29,11 @@ void enable_interrupt(u8 irq) {
 }
 void install_interrupt_handler(void* handler, u8 vector) {
     // TODO
+}
+
+extern "C" void handle_irq() {
+    // TODO: CPU local storage
+    if (gGIC) gGIC->handle_irq();
 }
 
 #include <e1000.h>

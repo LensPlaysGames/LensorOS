@@ -55,4 +55,6 @@ struct ARMTimer {
     }
 };
 
+extern ARMTimer gTimer;
+
 #endif /* LENSOR_OS_AARCH64_TIMER_H */

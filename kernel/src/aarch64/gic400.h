@@ -20,14 +20,17 @@
 #ifndef LENSOR_OS_AARCH64_GIC400_H
 #define LENSOR_OS_AARCH64_GIC400_H
 
+#include <aarch64/timer.h>
 #include <stdint.h>
+
+#include <print>
 
 struct GIC400InterruptController {
     uintptr_t GICDBase{};
     uintptr_t GICCBase{};
 
-    GIC400InterruptController(uintptr_t base)
-        : GICDBase(base), GICCBase(base + 0x1000) {
+    GIC400InterruptController(uintptr_t gicd_base, uintptr_t gicc_base)
+        : GICDBase(gicd_base), GICCBase(gicc_base) {
         // Disable GICD during configuration
         *gicd_ctl() = 0;
 
@@ -53,6 +56,7 @@ struct GIC400InterruptController {
     }
 
     void per_cpu_init() {
+        *gicd_igroup(0) = 0;
         // Allow all interrupt priorities (0x00 = highest, 0xff = lowest/masked)
         *gicc_pm() = 0xff;
         // No priority grouping split
@@ -94,13 +98,19 @@ struct GIC400InterruptController {
 
     void handle_irq() {
         const uint32_t iar = *gicc_ia();
-        const uint32_t irq_id = iar & 0x3FF;
+        const uint32_t irq_id = iar & 0x3ff;
 
         // 1022 and 1023 are spurious interrupts; do not write EOIR for them
         if (irq_id >= 1020)
             return;
 
-        // TODO: IRQ routing...
+        std::print("\n[GIC400]: IRQ {}\n", irq_id);
+
+        // TODO: Actual IRQ routing...
+        if (irq_id == 27) {
+            // virtual timer
+            gTimer.arm();
+        }
 
         // Signal End of Interrupt using the exact raw IAR value (preserves CPUID for SGIs)
         *gicc_eoi() = iar;
