@@ -37,8 +37,9 @@ struct ARMTimer {
 
         // Load the countdown value (TVAL) in ticks
         // Writing TVAL automatically sets CVAL = CNTVCT_EL0 + TVAL
+        if (frequency == 0) frequency = 1;
         ticks_per_slice = ticks_per_second / frequency;
-        asm volatile("msr cntv_tval_el0, %0" ::"r"(ticks_per_slice));
+        arm();
 
         // Enable the timer and unmask its interrupt
         // Bit 0 (ENABLE) = 1, Bit 1 (IMASK) = 0
