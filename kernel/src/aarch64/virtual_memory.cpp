@@ -25,6 +25,7 @@ constexpr uint64_t entry_present = 1;
 constexpr uint64_t entry_page = 0b11;
 constexpr uint64_t entry_next_table = 0b11;
 constexpr uint64_t entry_large_page = 0b01;
+constexpr uint64_t entry_page_or_table_bitmask = 0b11;
 constexpr uint64_t entry_user = (uint64_t(1) << 6);
 constexpr uint64_t entry_read_only = (uint64_t(1) << 7);
 constexpr uint64_t entry_inner_shareable = (uint64_t(0b11) << 8);
@@ -106,7 +107,8 @@ void map_region(
 
     // flags combination -> MAIR index
     uint64_t mair_index_mask = entry_normal_memory;
-    if ((flags & Flag::DisableReadCache) or (flags & Flag::DisableReadCache))
+    if ((flags & Flag::DisableReadCache)
+        or (flags & Flag::DisableWriteCache))
         mair_index_mask = entry_mmio_unchacheable;
 
     uint64_t entry_flags = entry_access
@@ -163,7 +165,7 @@ void map_region(
         }
 
         // --- Handle Page Splitting ---
-        if (((*depth2_entry_ptr & entry_large_page) == entry_large_page)) {
+        if (((*depth2_entry_ptr & entry_page_or_table_bitmask) == entry_large_page)) {
             uint64_t existing_large_entry = *depth2_entry_ptr;
             uintptr_t large_page_pa = existing_large_entry & entry_address_mask;
             uint64_t large_page_flags = (existing_large_entry
