@@ -458,6 +458,10 @@ if ( QEMU_PROGRAM )
     -device qemu-xhci,id=xhci
     -device usb-storage,bus=xhci.0,drive=usbdisk,removable=on
     -drive if=none,id=usbdisk,format=raw,file=${IMAGE_DIR}/LensorOS.bin
+    COMMENT "Running QEMU for ${ARCH} from USB `LensorOS.bin`"
+    USES_TERMINAL
+    WORKING_DIRECTORY ${REPO_DIR}
+    VERBATIM
   )
   # Dependencies
   add_dependencies( run_qemu Kernel )
