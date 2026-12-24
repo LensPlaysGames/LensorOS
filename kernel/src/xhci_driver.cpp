@@ -24,7 +24,7 @@ bool XHCIDriver::init() {
     // TODO: host controller reset
     // TODO: wait until USBSTS.CNR (controller not ready) is clear (0)
 
-    // Program the Max Device Slots Enabled (MaxSlotsEn) field in th e CONFIG
+    // Program the Max Device Slots Enabled (MaxSlotsEn) field in the CONFIG
     // register to enable the device slots that system software is going to
     // use.
 

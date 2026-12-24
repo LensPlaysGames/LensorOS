@@ -20,7 +20,7 @@
 #include <stdint.h>
 #include <xhci.h>
 
-class XHCIDriver {
+struct XHCIDriver {
     uintptr_t Base;
 
     bool init();
