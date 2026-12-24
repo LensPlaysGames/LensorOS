@@ -124,6 +124,7 @@ void kstage1(uintptr_t base, BootInfo* bInfo) {
 
         gTimer = ARMTimer{};
         gTimer.initialize();
+        Time::set_frequency(gTimer.frequency);
 
         std::print(
             "[kstage1]: ARM Timer {initialized}\n"

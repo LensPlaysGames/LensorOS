@@ -22,6 +22,7 @@
 
 #include <aarch64/timer.h>
 #include <stdint.h>
+#include <time.h>
 
 #include <print>
 
@@ -110,6 +111,7 @@ struct GIC400InterruptController {
         if (irq_id == 27) {
             // virtual timer
             gTimer.arm();
+            Time::do_tick();
         }
 
         // Signal End of Interrupt using the exact raw IAR value (preserves CPUID for SGIs)
