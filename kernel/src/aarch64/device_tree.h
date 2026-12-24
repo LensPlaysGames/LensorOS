@@ -427,6 +427,12 @@ typedef struct fdt_property_header {
 ///   present in the value it terminates the path. The value may be an alias.
 
 void dump_device_tree(fdt_header* dt);
-void* probe_device_tree(fdt_header* dt, std::string_view compatible, size_t index = 0);
+
+struct RegAddress {
+    uintptr_t address;
+    uintptr_t size;
+};
+
+RegAddress probe_device_tree(fdt_header* dt, std::string_view compatible, size_t index = 0);
 
 #endif /* LENSOROS_DEVICE_TREE_H */

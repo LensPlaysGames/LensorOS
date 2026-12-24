@@ -580,8 +580,8 @@ void dump_device_tree(fdt_header* dt) {
     std::print("[DevTree]: dump complete\n");
 }
 
-void* probe_device_tree(fdt_header* dt, std::string_view compatible, size_t index) {
-    if (dt == nullptr) return nullptr;
+RegAddress probe_device_tree(fdt_header* dt, std::string_view compatible, size_t index) {
+    if (dt == nullptr) return {};
 
     auto* base = (u8*)dt;
     auto* strings = base + big_endian_to_cpu(dt->off_dt_strings);
@@ -629,9 +629,7 @@ void* probe_device_tree(fdt_header* dt, std::string_view compatible, size_t inde
                         }
                     }
 
-                    // TODO: map address (probably as MMIO)
-
-                    return (void*)base_address;
+                    return {base_address, fdtstack[current_fdtstack_index].size};
                 }
 
                 if (compatible_stack.size()) {
@@ -724,5 +722,5 @@ void* probe_device_tree(fdt_header* dt, std::string_view compatible, size_t inde
         parse_context.next_token();
     }
 
-    return nullptr;
+    return {};
 }
