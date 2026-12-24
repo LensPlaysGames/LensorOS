@@ -17,6 +17,8 @@
  * along with LensorOS. If not, see <https://www.gnu.org/licenses/>
  */
 
+#include <integers.h>
+
 #define BITMASK32(LENGTH, SHIFT)                                                        \
     ({                                                                                  \
         static_assert((SHIFT) + (LENGTH) <= 32, "Length exceeded possible by bitmask"); \

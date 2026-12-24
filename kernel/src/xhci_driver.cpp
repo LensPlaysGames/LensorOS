@@ -17,20 +17,49 @@
  * along with LensorOS. If not, see <https://www.gnu.org/licenses/>
  */
 
+#include <memory.h>
+#include <memory/api.h>
 #include <xhci.h>
 #include <xhci_driver.h>
 
+#include <algorithm>
+
 bool XHCIDriver::init() {
-    // TODO: host controller reset
-    // TODO: wait until USBSTS.CNR (controller not ready) is clear (0)
+    // host controller reset
+
+    // clear run/stop bit
+    *usbcmd() &= ~XHCI_USBCMD_RUN;
+    // wait for host controller halted bit to be set
+    while ((*usbsts() & XHCI_USBSTS_HALTED) == 0) {
+        asm volatile("" ::: "memory");
+    }
+    // actually perform the reset by asserting host controller reset
+    *usbcmd() |= XHCI_USBCMD_RESET;
+    // wait for reset bit to clear itself
+    while ((*usbcmd() & XHCI_USBCMD_RESET) != 0) {
+        asm volatile("" ::: "memory");
+    }
+    // wait until USBSTS.CNR (controller not ready) is clear (0)
+    while ((*usbsts() & XHCI_USBSTS_NOT_READY) != 0) {
+        asm volatile("" ::: "memory");
+    }
+
+    // RESET COMPLETE
 
     // Program the Max Device Slots Enabled (MaxSlotsEn) field in the CONFIG
     // register to enable the device slots that system software is going to
     // use.
+    uint8_t hw_max_slots = hardware_max_slots();
+    uint8_t max_slots_en = std::min(hw_max_slots, (uint8_t)32);
+    // clear old MaxSlotsEn and set new one
+    *config() = (*config() & ~0xffu) | max_slots_en;
 
     // Program the Device Context Base Address Array Pointer (DCBAAP) register
     // with a 64-bit address pointing to where the Device Context Base Address
     // Array is located
+    auto dcbaa_base = Memory::request_memory(4096);
+    memset((void*)dcbaa_base.address, 0, 4096);
+    *dcbaap() = PhysicalAddress(dcbaa_base).address;
 
     // Define the Command Ring Dequeue Pointer by programming the Command Ring
     // Control Register with a 64-bit address pointing to the starting address
