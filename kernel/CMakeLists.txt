@@ -134,6 +134,7 @@ add_executable(
   src/uart.cpp
   src/utf.cpp
   src/virtual_filesystem.cpp
+  src/xhci_driver.cpp
 )
 if (${ARCH} MATCHES "x86_64")
   target_compile_options(
