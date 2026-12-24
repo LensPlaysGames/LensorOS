@@ -59,3 +59,7 @@ Devices::E1000Device::E1000Device(PCI::PCIHeader0* header)
 Devices::HDADevice::HDADevice(PCI::PCIHeader0* header)
     : SystemDevice(SYSDEV_MAJOR_MULTIMEDIA, SYSDEV_MINOR_HDA)
     , Header(header) {}
+
+Devices::XHCIDevice::XHCIDevice(PCI::PCIHeader0* header)
+    : SystemDevice(SYSDEV_MAJOR_COMMAND, SYSDEV_MINOR_XHCI)
+    , Header(header) {}

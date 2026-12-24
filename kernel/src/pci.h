@@ -95,6 +95,11 @@ constexpr inline PhysicalKernelAddress get_bar_address(const PCIHeader0* PCIHead
     return get_bar_address(PCIHeader->BAR0, PCIHeader->BAR1);
 }
 
+namespace ECAM {
+using Base = PhysicalAddress;
+};  // namespace ECAM
+void enumerate_pci(const ECAM::Base ecam);
+
 void enumerate_pci(ACPI::MCFGHeader* mcfg);
 
 extern const char* DeviceClasses[];

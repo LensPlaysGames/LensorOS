@@ -58,6 +58,11 @@ struct HDADevice : SystemDevice {
     HDADevice(PCI::PCIHeader0* header);
 };
 
+struct XHCIDevice : SystemDevice {
+    PCI::PCIHeader0* Header;
+    XHCIDevice(PCI::PCIHeader0* header);
+};
+
 }  // namespace Devices
 
 #endif  // LENSOROS_DEVICES_H

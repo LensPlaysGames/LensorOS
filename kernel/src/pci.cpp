@@ -25,7 +25,7 @@
 #include <system.h>
 
 // Uncomment the following directive for extra debug information output.
-// #define DEBUG_PCI
+#define DEBUG_PCI
 
 #ifdef DEBUG_PCI
 #define DBGMSG(...) std::print(__VA_ARGS__)
@@ -150,18 +150,33 @@ void enumerate_function(uintptr_t deviceAddress, uintptr_t functionNumber) {
             // Device ID 100e == E1000 Network Card
             if (pciDevHdr->DeviceID == 0x100e) {
                 std::print("[PCI]: Found e1000 network controller at {}\n", (void*)pciDevHdr);
-                SYSTEM->create_device<Devices::E1000Device>(reinterpret_cast<PCIHeader0*>(pciDevHdr));
+                SYSTEM->create_device<Devices::E1000Device>(
+                    reinterpret_cast<PCIHeader0*>(pciDevHdr));
             }
         }
     }
-
     // Class 0x04 == Multimedia Device
     else if (pciDevHdr->Class == 0x04) {
         // Subclass 0x03 == Audio Device
         if (pciDevHdr->Subclass == 0x03) {
             // ProgIF 0x00 == HDA Compatible
             if (pciDevHdr->ProgIF == 0x00) {
-                SYSTEM->create_device<Devices::HDADevice>(reinterpret_cast<PCIHeader0*>(pciDevHdr));
+                SYSTEM->create_device<Devices::HDADevice>(
+                    reinterpret_cast<PCIHeader0*>(pciDevHdr));
+            }
+        }
+    }
+    // Class 0x0c == Serial Bus Controller
+    else if (pciDevHdr->Class == 0x0c) {
+        // Subclass 0x03 == USB Controller
+        if (pciDevHdr->Subclass == 0x03) {
+            // ProgIF 0x10 == USB1 (UHCI) Compatible
+            // ProgIF 0x10 == USB1 (OHCI) Compatible
+            // ProgIF 0x20 == USB2 (EHCI) Compatible
+            // ProgIF 0x30 == USB3 (xHCI) Compatible
+            if (pciDevHdr->ProgIF == 0x30) {
+                SYSTEM->create_device<Devices::XHCIDevice>(
+                    reinterpret_cast<PCIHeader0*>(pciDevHdr));
             }
         }
     }
@@ -177,7 +192,7 @@ void enumerate_device(uintptr_t busAddress, uintptr_t deviceNumber) {
         Memory::TO_FRAME_POINTER(PhysicalKernelAddress(deviceAddress)),
         PAGE_SIZE);
     auto* pciDevHdr = reinterpret_cast<PCIDeviceHeader*>(deviceAddress);
-    if (pciDevHdr->DeviceID == 0x0000 || pciDevHdr->DeviceID == 0xffff) {
+    if (pciDevHdr->VendorID == 0xffff) {
         Memory::unmap_region(
             handle,
             PhysicalKernelAddress(deviceAddress),
@@ -189,8 +204,13 @@ void enumerate_device(uintptr_t busAddress, uintptr_t deviceNumber) {
         "      Address: {}\n",
         deviceNumber,
         (void*)deviceAddress);
-    for (u64 function = 0; function < 8; ++function)
-        enumerate_function(deviceAddress, function);
+
+    if (pciDevHdr->HeaderType & (1u << 7)) {
+        for (u64 function = 0; function < 8; ++function)
+            enumerate_function(deviceAddress, function);
+    }
+    else
+        enumerate_function(deviceAddress, 0);
 }
 
 void enumerate_bus(uintptr_t baseAddress, uintptr_t busNumber) {
@@ -206,8 +226,21 @@ void enumerate_bus(uintptr_t baseAddress, uintptr_t busNumber) {
         enumerate_device(busAddress, device);
 }
 
+void enumerate_pci(const ECAM::Base ecam) {
+    std::print("[PCI]: Discovering devices... (ECAM:{:#x})\n", ecam.address);
+    [[maybe_unused]] u64 systemDeviceLengthBefore = SYSTEM->Devices.size();
+
+    constexpr auto max_bus = 256;
+    for (uintptr_t bus_index = 0; bus_index < max_bus; ++bus_index)
+        enumerate_bus(ecam.address, bus_index);
+
+    DBGMSG("[PCI]: Found {} device(s)\n", SYSTEM->Devices.size() - systemDeviceLengthBefore);
+
+    std::print("  \033[32mDone\033[0m\n\n");
+}
+
 void enumerate_pci(ACPI::MCFGHeader* mcfg) {
-    std::print("[PCI]: Discovering devices...\n");
+    std::print("[PCI]: Discovering devices... (MCFG:{})\n", (void*)mcfg);
     int entries = ((mcfg->Length) - sizeof(ACPI::MCFGHeader)) / sizeof(ACPI::DeviceConfig);
     DBGMSG("  Found {} MCFG entries\n", entries);
     [[maybe_unused]] u64 systemDeviceLengthBefore = SYSTEM->Devices.size();
@@ -238,4 +271,5 @@ void enumerate_pci(ACPI::MCFGHeader* mcfg) {
 
     std::print("  \033[32mDone\033[0m\n\n");
 }
+
 }  // namespace PCI

@@ -49,8 +49,11 @@
  * |-- 3: Multimedia Device
  * |   `-- 0: HDA Controller
  * |
+ * |-- 8: Command Device (hardware controller)
+ * |   `-- 1: xHCI Controller
+ * |
  * |   TODO:
- * `-- 3: Timer -- TimerInterface at Data1
+ * `-- 4: Timer -- TimerInterface at Data1
  *     |-- 0: Monotonic -- PIT :: has tick() and get() :: time_t
  *     |-- 1: Query -- RTC :: has get() :: struct tm
  *     `-- 2: Wait -- HPET :: do something at end of elapsed time, or something
@@ -76,6 +79,12 @@ inline constexpr u64 SYSDEV_MAJOR_MULTIMEDIA = 3;
 /* MULTIMEDIA DEVICE MINOR NUMBERS */
 inline constexpr u64 SYSDEV_MINOR_HDA = 0;
 
+/* COMMAND DEVICE MAJOR NUMBERS */
+inline constexpr u64 SYSDEV_MAJOR_COMMAND = 8;
+/* COMMAND DEVICE FLAGS */
+/* COMMAND DEVICE MINOR NUMBERS */
+inline constexpr u64 SYSDEV_MINOR_XHCI = 1;
+
 struct System;
 
 /// A system device refers to a hardware device that has been detected
@@ -85,7 +94,7 @@ class SystemDevice {
     SystemDevice() = default;
     friend std::vector<SystemDevice>;
 
-   public:
+public:
     SystemDevice(u64 major, u64 minor)
         : Major(major), Minor(minor) {}
 
@@ -107,7 +116,7 @@ class SystemDevice {
     u64 minor() { return Minor; }
     auto driver() -> std::shared_ptr<StorageDeviceDriver> { return Driver; }
 
-   private:
+private:
     u64 Flags{0};
     u64 Major{0};
     u64 Minor{0};
@@ -190,7 +199,7 @@ struct System {
         }
     }
 
-   private:
+private:
     CPUDescription CPU;
     VFS VirtualFilesystem;
     Process* InitProcess = nullptr;
