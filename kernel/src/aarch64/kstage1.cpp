@@ -23,6 +23,17 @@ GIC400InterruptController* gGIC{nullptr};
 ARMTimer gTimer{};
 constexpr uintptr_t mmio_base{0xffffff2000000000};
 uintptr_t mmio_offset{};
+XHCIDriver* xhci_driver{};
+
+extern "C" void virtual_timer_handler() {
+    gTimer.arm();
+    Time::do_tick();
+    std::print("  {}ms\n", Time::milliseconds_since_boot());
+}
+
+extern "C" void xhci_handler() {
+    if (xhci_driver) xhci_driver->handle_irq();
+}
 
 void kstage1(uintptr_t base, BootInfo* bInfo) {
     KERNEL_PHYSICAL = (uintptr_t)base;
@@ -92,7 +103,7 @@ void kstage1(uintptr_t base, BootInfo* bInfo) {
         auto intc_virtual_base = VirtualAddress(mmio_base + mmio_offset);
         mmio_offset += interrupt_controller_base.size;
         std::print(
-            "Mapping physical {:#x} to virtual {:#x}, {:#x} bytes\n",
+            "[kstage1/GICD]: Mapping physical {:#x} to virtual {:#x}, {:#x} bytes\n",
             interrupt_controller_base.address,
             intc_virtual_base.address,
             interrupt_controller_base.size);
@@ -105,7 +116,7 @@ void kstage1(uintptr_t base, BootInfo* bInfo) {
         auto gicc_virtual_base = VirtualAddress(mmio_base + mmio_offset);
         mmio_offset += gicc_base.size;
         std::print(
-            "Mapping physical {:#x} to virtual {:#x}, {:#x} bytes\n",
+            "[kstage1/GICC]: Mapping physical {:#x} to virtual {:#x}, {:#x} bytes\n",
             gicc_base.address,
             gicc_virtual_base.address,
             gicc_base.size);
@@ -120,7 +131,12 @@ void kstage1(uintptr_t base, BootInfo* bInfo) {
             gicc_virtual_base.address};
         std::print("[kstage1]: GIC {initialized}\n", __GREEN);
 
-        gGIC->enable_irq(27, 0x80, 1, false);
+        gGIC->enable_irq(
+            27,
+            (uintptr_t)virtual_timer_handler,
+            0x80,
+            1,
+            false);
 
         gTimer = ARMTimer{};
         gTimer.initialize();
@@ -145,9 +161,6 @@ void kstage1(uintptr_t base, BootInfo* bInfo) {
         PCI::enumerate_pci((PCI::ECAM::Base)(ecam_virtual.address));
     }
 
-    // enable IRQ
-    asm volatile("msr daifclr, #2");
-
     // xHCI init
     {  // LA FRITE: probe device tree for dwc3, reset controller, clock controller, usb2 phy, etc.
         const auto xhci_base = probe_device_tree(&fdt, "snps,dwc3");
@@ -158,7 +171,7 @@ void kstage1(uintptr_t base, BootInfo* bInfo) {
             auto xhci_virtual = VirtualAddress(mmio_base + mmio_offset);
             mmio_offset += xhci_base.size;
             std::print(
-                "[kstage1]: Mapping physical {:#x} to virtual {:#x}, {:#x} bytes\n",
+                "[kstage1/xHCI]: Mapping physical {:#x} to virtual {:#x}, {:#x} bytes\n",
                 xhci_physical.address,
                 xhci_virtual.address,
                 xhci_base.size);
@@ -168,7 +181,7 @@ void kstage1(uintptr_t base, BootInfo* bInfo) {
                 xhci_physical,
                 xhci_base.size);
 
-            auto xhci_driver = new XHCIDriver(xhci_virtual.address);
+            xhci_driver = new XHCIDriver(xhci_virtual.address);
             xhci_driver->init();
         }
     }
@@ -194,10 +207,56 @@ void kstage1(uintptr_t base, BootInfo* bInfo) {
                 xhci_physical,
                 xhci_size);
 
-            auto xhci_driver = new XHCIDriver(xhci_virtual.address);
+            // Ensure PCI Memory Space (bit 1) & Bus Master (bit 2) are enabled,
+            // and Interrupt Disable (bit 10) is cleared for legacy INTx.
+            uint16_t cmd = xhci_pci_header->Header.Command;
+            cmd |= (1u << 1) | (1u << 2);
+            cmd &= ~(1u << 10);
+            xhci_pci_header->Header.Command = cmd;
+
+            uintptr_t ecam_offset = uintptr_t(xhci_pci_header) - ecam_base.address;
+            uint8_t bus = (ecam_offset >> 20) & 0xffu;
+            uint8_t device = (ecam_offset >> 15) & 0x1fu;
+            uint8_t function = (ecam_offset >> 12) & 0x7u;
+            uint32_t gic_intid = 0;
+            auto pin = xhci_pci_header->InterruptPin;
+            if (pin >= 1 and pin <= 4) {
+                // parse interrupt-map from pci device tree
+
+                // TODO: more robust way of fetching pci ecam node?
+                auto pci_node = device_tree_node_by_compatible(&fdt, "pci-host-ecam-generic");
+                if (pci_node.base) {
+                    auto interrupt = pci_node.interrupt_from_map_by_pci(bus, device, function, pin);
+                    if (interrupt.valid) {
+                        std::print(
+                            "[kstage1]: xHCI interrupt {valid}, ID {}, {}-triggered (from PCI Interrupt Map)\n",
+                            __GREEN,
+                            interrupt.id,
+                            interrupt.edge_triggered ? "edge" : "level");
+                        gic_intid = interrupt.id;
+                    }
+                    else {
+                        std::print("[kstage1]: xHCI interrupt {invalid} (from PCI Interrupt Map)\n", __RED);
+                    }
+                }
+            }
+
+            xhci_driver = new XHCIDriver(xhci_virtual.address);
+
+            if (gic_intid != 0)
+                gGIC->enable_irq(
+                    gic_intid,
+                    (uintptr_t)xhci_handler,
+                    0x80,
+                    1,
+                    false);
+
             xhci_driver->init();
         }
     }
+
+    // enable IRQ
+    asm volatile("msr daifclr, #2");
 
     // spin without halting irqs...
     while (true)
