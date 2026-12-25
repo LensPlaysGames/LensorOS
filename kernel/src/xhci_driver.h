@@ -28,7 +28,11 @@ struct XHCIDriver {
     uintptr_t event_ring_physical{};
     xhci_trb* event_ring{};
     uint event_ring_index{};
-    bool event_ring_consumer_cycle_state{};
+    // In accordance with the xHCI specification (Section 4.9.4), when system
+    // software writes to the ERSTBA register to initialize the Event Ring,
+    // the host controller automatically sets its internal Producer Cycle
+    // State (PCS) to 1. We match that here.
+    bool event_ring_consumer_cycle_state{true};
 
     bool init();
 
