@@ -92,9 +92,13 @@ void print_physmem() {
     }
 }
 
+static constexpr usz address_to_index(void* address) {
+    return ((PhysicalAddress(PhysicalKernelAddress(address)).address) - PhysicalOffset)
+           / PAGE_SIZE;
+}
+
 void lock_page(void* address) {
-    u64 index = (PhysicalAddress(PhysicalKernelAddress(address)).address)
-                / PAGE_SIZE;
+    const usz index = address_to_index(address);
     // Page already locked.
     if (FrameBitmap.get(index))
         return;
@@ -111,8 +115,7 @@ void lock_pages(void* address, u64 numberOfPages) {
 }
 
 void free_page_impl(void* address) {
-    u64 index = (PhysicalAddress(PhysicalKernelAddress(address)).address)
-                / PAGE_SIZE;
+    const usz index = address_to_index(address);
     if (FrameBitmap.set(index, false)) {
         if (index < FirstFreeFrame) {
             FirstFreeFrame = index;
@@ -263,6 +266,7 @@ void init_physical(EFI_MEMORY_DESCRIPTOR* memMap, u64 size, u64 entrySize) {
         "Attempting to initialize physical memory\n"
         "Searching for largest free contiguous memory region under {:#016x}\n",
         InitialPageBitmapMaxAddress);
+
     // Calculate number of entries within memoryMap array.
     u64 entries = size / entrySize;
 
@@ -310,6 +314,7 @@ void init_physical(EFI_MEMORY_DESCRIPTOR* memMap, u64 size, u64 entrySize) {
             "physical memory manager intialization.");
         hang();
     }
+
     // Use pre-allocated memory region for initial physical page bitmap.
     FrameBitmap.move(
         InitialPageBitmapSize,
