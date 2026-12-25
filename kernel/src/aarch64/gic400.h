@@ -21,6 +21,7 @@
 #define LENSOR_OS_AARCH64_GIC400_H
 
 #include <aarch64/timer.h>
+#include <memory/api.h>
 #include <stdint.h>
 #include <time.h>
 
@@ -30,8 +31,13 @@ struct GIC400InterruptController {
     uintptr_t GICDBase{};
     uintptr_t GICCBase{};
 
+    static constexpr size_t MaxIRQ = 1024;
+    uintptr_t* IRQHandlerTable{};
+
     GIC400InterruptController(uintptr_t gicd_base, uintptr_t gicc_base)
         : GICDBase(gicd_base), GICCBase(gicc_base) {
+        IRQHandlerTable = (uintptr_t*)Memory::request_memory(MaxIRQ * sizeof(uintptr_t)).address;
+
         // Disable GICD during configuration
         *gicd_ctl() = 0;
 
@@ -67,7 +73,10 @@ struct GIC400InterruptController {
     }
 
     // Each bit of cpu_mask corresponds to a CPU. Bit 0 is CPU 0, etc.
-    void enable_irq(uint32_t irq, uint8_t priority, uint8_t cpu_mask, bool edge_triggered) {
+    void enable_irq(uint32_t irq, uintptr_t handler, uint8_t priority, uint8_t cpu_mask, bool edge_triggered) {
+        std::print("Installing handler {} for IRQ {} in table at {}\n", (void*)handler, irq, (void*)IRQHandlerTable);
+        IRQHandlerTable[irq] = handler;
+
         // Set priority (byte-accessible on GIC-400, or read-modify-write 32-bit word)
         uint32_t prio_shift = (irq % 4) * 8;
         uint32_t prio_val = *gicd_ipriority(irq / 4);
@@ -107,14 +116,11 @@ struct GIC400InterruptController {
         if (irq_id >= 1020)
             return;
 
-        std::print("\n[GIC400]: IRQ {}\n", irq_id);
+        std::print("[GIC400]: IRQ {}\n", irq_id);
 
-        // TODO: Actual IRQ routing...
-        if (irq_id == 27) {
-            // virtual timer
-            gTimer.arm();
-            Time::do_tick();
-        }
+        auto handler = IRQHandlerTable[irq_id];
+        std::print("  handler {}\n", (void*)handler);
+        if (handler) ((void (*)(void))handler)();
 
         // Signal End of Interrupt using the exact raw IAR value (preserves CPUID for SGIs)
         *gicc_eoi() = iar;
