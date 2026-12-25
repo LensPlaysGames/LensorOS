@@ -146,7 +146,7 @@ private:
         return (volatile uint32_t*)(GICDBase + 0x800 + (n * 4));
     }
     volatile uint32_t* gicd_icfg(uint32_t n) {
-        return (volatile uint32_t*)(GICDBase + 0xc000 + (n * 4));
+        return (volatile uint32_t*)(GICDBase + 0xc00 + (n * 4));
     }
 
     volatile uint32_t* gicc_ctl() {
