@@ -27,20 +27,22 @@ struct XHCIDriver {
 
     // capability register
     volatile uint8_t* caplength() {
-        return (volatile uint8_t*)Base
-               + XHCI_CAPREGOFF_CAPLENGTH;
+        return (volatile uint8_t*)(Base + XHCI_CAPREGOFF_CAPLENGTH);
     }
 
     // capability register
     volatile uint32_t* hcsparams1() {
-        return (volatile uint32_t*)Base
-               + XHCI_CAPREGOFF_HCSPARAMS1;
+        return (volatile uint32_t*)(Base + XHCI_CAPREGOFF_HCSPARAMS1);
     }
 
     // capability register
     volatile uint32_t* hcsparams2() {
-        return (volatile uint32_t*)Base
-               + XHCI_CAPREGOFF_HCSPARAMS2;
+        return (volatile uint32_t*)(Base
+                                    + XHCI_CAPREGOFF_HCSPARAMS2);
+    }
+
+    uint8_t hardware_max_ports() {
+        return (*hcsparams1() >> 24) & 0xffu;
     }
 
     uint8_t hardware_max_slots() {
