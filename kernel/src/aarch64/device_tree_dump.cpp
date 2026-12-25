@@ -103,17 +103,29 @@ struct fdt_property_value {
 };
 
 struct fdt_token {
+    usz offset{0};
     FDTTokenType type{FDTTokenType::NONE};
     const char* name{nullptr};
     fdt_property_value property{0, nullptr, nullptr};
 };
 
 struct fdt_stackframe {
+    // keep track of node's information
+    uintptr_t begin{0};
+
+    // "interrupts" property data
+    std::span<uint32_t> property_interrupts{};
+    // "interrupt-map" property data
+    std::span<uint32_t> property_interrupt_map{};
+    // "interrupt-map-mask" property data
+    std::span<uint32_t> property_interrupt_map_mask{};
+
     // keep track of node's address
     uintptr_t address{0};
     uintptr_t size{0};
 
     // for adusting child addresses
+    // TODO: multiple ranges are possible...
     uintptr_t range_address{0};
     uintptr_t translate_address{0};
     uintptr_t range_size{0};
@@ -121,6 +133,9 @@ struct fdt_stackframe {
     // for decoding *child* "reg" entries
     uint address_cells{2};  // # of 4-byte cells
     uint size_cells{2};     // # of 4-byte cells
+
+    // for decoding *child* "interrupts" entries
+    uint interrupt_cells{1};  // # of 4-byte cells
 
     bool has_range{false};
     bool is_passthrough{false};
@@ -156,6 +171,7 @@ struct fdt_structure_parse_context {
 
         while (true) {
             auto token = big_endian_to_cpu(*(u32*)(structure + offset));
+            current.offset = offset;
             offset += sizeof(u32);  // eat token
 
             switch (token) {
@@ -578,6 +594,183 @@ void dump_device_tree(fdt_header* dt) {
     }
 
     std::print("[DevTree]: dump complete\n");
+}
+
+DeviceTreeNode device_tree_node_by_compatible(fdt_header* dt, std::string_view compatible, size_t index) {
+    if (dt == nullptr) return {};
+
+    auto* base = (u8*)dt;
+    auto* strings = base + big_endian_to_cpu(dt->off_dt_strings);
+    auto* structure = base + big_endian_to_cpu(dt->off_dt_struct);
+    auto structure_byte_size = big_endian_to_cpu(dt->size_dt_struct);
+    auto strings_byte_size = big_endian_to_cpu(dt->size_dt_strings);
+
+    auto parse_context = fdt_structure_parse_context(
+        structure,
+        strings,
+        structure_byte_size,
+        strings_byte_size);
+
+    std::string_view current_compatible{""};
+    std::vector<std::string_view> compatible_stack{};
+
+    fdt_stackframe fdtstack[24]{};
+    size_t current_fdtstack_index{0};
+
+    while ((int)parse_context.current.type != FDT_END) {
+        switch (parse_context.current.type) {
+            case FDTTokenType::BEGIN_NODE: {
+                ++current_fdtstack_index;
+                fdtstack[current_fdtstack_index] = {};
+                auto& new_frame = fdtstack[current_fdtstack_index];
+                auto& parent_frame = fdtstack[current_fdtstack_index - 1];
+                new_frame.begin = parse_context.current.offset;
+                new_frame.address_cells = parent_frame.address_cells;
+                new_frame.size_cells = parent_frame.size_cells;
+
+                current_compatible = "";
+                compatible_stack.emplace_back(current_compatible);
+            } break;
+            case FDTTokenType::END_NODE: {
+                if (current_compatible.contains(compatible)) {
+                    uintptr_t base_address = fdtstack[current_fdtstack_index].address;
+
+                    for (size_t i = current_fdtstack_index; i; --i) {
+                        auto& parent_frame = fdtstack[i - 1];
+                        if (
+                            parent_frame.has_range
+                            and (not parent_frame.is_passthrough)
+                            and base_address >= parent_frame.translate_address
+                            and base_address < (parent_frame.translate_address + parent_frame.range_size)) {
+                            base_address = (base_address - parent_frame.translate_address) + parent_frame.range_address;
+                        }
+                    }
+
+                    auto node = DeviceTreeNode();
+
+                    node.base = fdtstack[current_fdtstack_index].begin;
+                    node.reg_address.address = base_address;
+                    node.reg_address.size = fdtstack[current_fdtstack_index].size;
+
+                    node.property_interrupts = fdtstack[current_fdtstack_index].property_interrupts;
+                    node.property_interrupt_map = fdtstack[current_fdtstack_index].property_interrupt_map;
+                    node.property_interrupt_map_mask = fdtstack[current_fdtstack_index].property_interrupt_map_mask;
+
+                    node.child_address_cells = fdtstack[current_fdtstack_index].address_cells;
+                    node.child_interrupt_cells = fdtstack[current_fdtstack_index].interrupt_cells;
+
+                    return node;
+                }
+
+                if (compatible_stack.size()) {
+                    compatible_stack.pop_back();
+                    current_compatible = compatible_stack.back();
+                }
+                else
+                    current_compatible = "";
+
+                if (current_fdtstack_index > 0)
+                    --current_fdtstack_index;
+            } break;
+            case FDTTokenType::PROPERTY: {
+                auto& property = parse_context.current.property;
+
+                // determine type of property's value for best human-readability/output.
+                const auto property_name = property.name_string();
+
+                if (property_name == "reg") {
+                    auto& parent_frame = fdtstack[current_fdtstack_index - 1];
+                    const auto expected_byte_size = parent_frame.address_cells * sizeof(uint32_t)
+                                                    + parent_frame.size_cells * sizeof(uint32_t);
+                    auto index_offset = index
+                                        * (parent_frame.address_cells + parent_frame.size_cells)
+                                        * sizeof(uint32_t);
+                    if (property.data_byte_size >= index_offset + expected_byte_size) {
+                        auto& current_frame = fdtstack[current_fdtstack_index];
+
+                        auto* regdata = (uint32_t*)(property.data + index_offset);
+                        for (uint i = 0; i < parent_frame.address_cells; ++i) {
+                            uint32_t cell = big_endian_to_cpu(regdata[i]);
+                            current_frame.address = (((uintptr_t)current_frame.address) << 32) | cell;
+                        }
+                        regdata += parent_frame.address_cells;
+                        for (uint i = 0; i < parent_frame.size_cells; ++i) {
+                            uint32_t cell = big_endian_to_cpu(regdata[i]);
+                            current_frame.size = (((uintptr_t)current_frame.size) << 32) | cell;
+                        }
+                    }
+                }
+                else if (property_name == "ranges") {
+                    auto& current_frame = fdtstack[current_fdtstack_index];
+                    auto& parent_frame = fdtstack[current_fdtstack_index - 1];
+                    current_frame.has_range = true;
+
+                    const auto expected_byte_size = current_frame.address_cells * sizeof(uint32_t)
+                                                    + parent_frame.address_cells * sizeof(uint32_t)
+                                                    + current_frame.size_cells * sizeof(uint32_t);
+
+                    if (property.data_byte_size == 0) {
+                        current_frame.is_passthrough = true;
+                    }
+                    else if (property.data_byte_size >= expected_byte_size) {
+                        auto* rangesdata = (uint32_t*)property.data;
+                        for (uint i = 0; i < current_frame.address_cells; ++i) {
+                            uint32_t cell = big_endian_to_cpu(rangesdata[i]);
+                            current_frame.translate_address = (current_frame.translate_address << 32) | cell;
+                        }
+                        rangesdata += current_frame.address_cells;
+
+                        for (uint i = 0; i < parent_frame.address_cells; ++i) {
+                            uint32_t cell = big_endian_to_cpu(rangesdata[i]);
+                            current_frame.range_address = (current_frame.range_address << 32) | cell;
+                        }
+                        rangesdata += parent_frame.address_cells;
+
+                        for (uint i = 0; i < current_frame.size_cells; ++i) {
+                            uint32_t cell = big_endian_to_cpu(rangesdata[i]);
+                            current_frame.range_size = (current_frame.range_size << 32) | cell;
+                        }
+                    }
+                }
+                else if (property_name == "#address-cells") {
+                    fdtstack[current_fdtstack_index].address_cells = parse_context.current.property.as_u32();
+                }
+                else if (property_name == "#size-cells") {
+                    fdtstack[current_fdtstack_index].size_cells = parse_context.current.property.as_u32();
+                }
+                else if (property_name == "#interrupt-cells") {
+                    fdtstack[current_fdtstack_index].interrupt_cells = parse_context.current.property.as_u32();
+                }
+                else if (property_name == "interrupts") {
+                    fdtstack[current_fdtstack_index].property_interrupts = std::span(
+                        (u32*)property.data,
+                        property.data_byte_size / sizeof(u32));
+                }
+                else if (property_name == "interrupt-map") {
+                    fdtstack[current_fdtstack_index].property_interrupt_map = std::span(
+                        (u32*)property.data,
+                        property.data_byte_size / sizeof(u32));
+                }
+                else if (property_name == "interrupt-map-mask") {
+                    fdtstack[current_fdtstack_index].property_interrupt_map_mask = std::span(
+                        (u32*)property.data,
+                        property.data_byte_size / sizeof(u32));
+                }
+                else if (property_name == "compatible") {
+                    current_compatible = property.as_string();
+                    compatible_stack.back() = current_compatible;
+                }
+            } break;
+
+            case FDTTokenType::NOP:
+            case FDTTokenType::NONE:
+            case FDTTokenType::END:
+                break;
+        }
+        parse_context.next_token();
+    }
+
+    return {};
 }
 
 RegAddress probe_device_tree(fdt_header* dt, std::string_view compatible, size_t index) {

@@ -20,8 +20,10 @@
 #ifndef LENSOROS_DEVICE_TREE_H
 #define LENSOROS_DEVICE_TREE_H
 
+#include <endian.h>
 #include <integers.h>
 
+#include <span>
 #include <string_view>
 
 /// fdt -> Flattened Device Tree
@@ -432,6 +434,110 @@ struct RegAddress {
     uintptr_t address;
     uintptr_t size;
 };
+
+struct InterruptDescription {
+    uint32_t id{};
+    // false == level triggered
+    //  true == edge triggered
+    bool edge_triggered{false};
+    bool valid{false};
+};
+
+struct DeviceTreeNode {
+    // The start of the BEGIN_NODE in the device tree blob.
+    // If zero, this node is invalid.
+    uintptr_t base{};
+
+    // "interrupts" property data
+    std::span<uint32_t> property_interrupts{};
+    // "interrupt-map" property data
+    std::span<uint32_t> property_interrupt_map{};
+    // "interrupt-map-mask" property data
+    std::span<uint32_t> property_interrupt_map_mask{};
+
+    uint child_address_cells{2};
+    uint child_interrupt_cells{1};
+
+    // NOTE: this is just the reg address index requested in the query, not
+    // every single one present on the node.
+    RegAddress reg_address{};
+
+    // "interrupts" property
+    InterruptDescription interrupt(usz interrupt_index = 0) const {
+        if (interrupt_index >= property_interrupts.size())
+            return {};
+
+        usz offset = interrupt_index * 3;
+        u32 type = big_endian_to_cpu(property_interrupts[offset + 0]);  // 0 = SPI, 1 = PPI
+        u32 irq_number = big_endian_to_cpu(property_interrupts[offset + 1]);
+        u32 flags = big_endian_to_cpu(property_interrupts[offset + 2]);
+        u32 intid = irq_number + 16;
+        if (type == 0) intid += 16;
+        return {
+            intid,
+            (flags & 0xcu) != 0,
+            true};
+    }
+
+    // dynamic amount of u32 cells to represent data of each parameter...
+    InterruptDescription interrupt_from_map(std::span<u32> child_address, std::span<u32> child_interrupt) const {
+        if (property_interrupt_map.empty() or property_interrupt_map_mask.empty())
+            return {};
+
+        size_t child_tuple_length = child_address_cells + child_interrupt_cells;
+        // GIC tail: <phandle(1)> <gic_address(2)> <gic_interrupt(3)>
+        constexpr size_t gic_tail_cells = 6;
+        size_t stride = child_tuple_length + gic_tail_cells;
+
+        for (size_t offset = 0; offset + stride <= property_interrupt_map.size(); offset += stride) {
+            bool matched = true;
+            for (u32 cell = 0; cell < child_address_cells; ++cell) {
+                u32 mask = (cell < property_interrupt_map_mask.size())
+                               ? big_endian_to_cpu(property_interrupt_map_mask[cell])
+                               : 0xffffffffu;
+                if ((big_endian_to_cpu(property_interrupt_map[offset + cell]) & mask) != (child_address[cell] & mask)) {
+                    matched = false;
+                    break;
+                }
+            }
+            for (u32 cell = 0; matched && cell < child_interrupt_cells; ++cell) {
+                size_t mask_index = child_address_cells + cell;
+                u32 mask = (mask_index < property_interrupt_map_mask.size())
+                               ? big_endian_to_cpu(property_interrupt_map_mask[mask_index])
+                               : 0xffffffffu;
+                if ((big_endian_to_cpu(property_interrupt_map[offset + mask_index]) & mask) != (child_interrupt[cell] & mask)) {
+                    matched = false;
+                    break;
+                }
+            }
+            if (matched) {
+                const u32* gic_cells = &property_interrupt_map[offset + child_tuple_length + 3];
+                u32 type = big_endian_to_cpu(gic_cells[0]);
+                u32 irq_number = big_endian_to_cpu(gic_cells[1]);
+                u32 flags = big_endian_to_cpu(gic_cells[2]);
+                u32 intid = irq_number + 16;
+                if (type == 0) intid += 16;
+                return {
+                    intid,
+                    (flags & 0xcu) != 0,
+                    true};
+            }
+        }
+        return {};
+    }
+
+    InterruptDescription interrupt_from_map_by_pci(u8 bus, u8 device, u8 function, u8 interrupt_pin) const {
+        u32 address_value = (u32(bus) << 16) | (u32(device) << 11) | (u32(function) << 8);
+        // PCIe addresses are 3 cells
+        u32 address[3] = {address_value, 0, 0};
+        u32 interrupt[1] = {u32(interrupt_pin)};
+        return interrupt_from_map(
+            std::span(address, 3),
+            std::span(interrupt, 1));
+    }
+};
+
+DeviceTreeNode device_tree_node_by_compatible(fdt_header* dt, std::string_view compatible, size_t index = 0);
 
 RegAddress probe_device_tree(fdt_header* dt, std::string_view compatible, size_t index = 0);
 
