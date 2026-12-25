@@ -23,6 +23,7 @@
 #include <xhci_driver.h>
 
 #include <algorithm>
+#include <print>
 
 bool XHCIDriver::init() {
     // host controller reset
@@ -61,9 +62,56 @@ bool XHCIDriver::init() {
     memset((void*)dcbaa_base.address, 0, 4096);
     *dcbaap() = PhysicalAddress(dcbaa_base).address;
 
+    // allocate scratchpad buffers
+    auto max_scratchpad_buffer_count = max_scratchpad_buffers();
+    // Allocate scratchpad base address array, if needed
+    if (max_scratchpad_buffer_count) {
+        auto scratchpad_address_array = Memory::request_memory(max_scratchpad_buffer_count * sizeof(uintptr_t));
+
+        // DCBAA[0] = scratchpad base address array pointer
+        ((uintptr_t*)dcbaa_base.address)[0] = PhysicalAddress(scratchpad_address_array).address;
+
+        auto scratchpad_size = usz(1) << (__builtin_ctz(*pagesize() & 0xffff) + 12);
+        std::print(
+            "  {} scratchpads, {:#x} bytes each\n",
+            max_scratchpad_buffer_count,
+            scratchpad_size);
+
+        auto* scratchpad_addresses = (uintptr_t*)scratchpad_address_array.address;
+
+        // Populate scratchpad base address array
+        for (
+            usz scratchpad_buffer_index = 0;
+            scratchpad_buffer_index < max_scratchpad_buffer_count;
+            ++scratchpad_buffer_index) {
+            auto scratchpad_buffer = Memory::request_memory(scratchpad_size);
+            scratchpad_addresses[scratchpad_buffer_index] = PhysicalAddress(scratchpad_buffer).address;
+        }
+
+        // TODO: clean cache lines for scratchpad_addresses and dcbaa_base.address
+        // before starting the controller.
+    }
+
     // Define the Command Ring Dequeue Pointer by programming the Command Ring
     // Control Register with a 64-bit address pointing to the starting address
     // of the first TRB of the Command Ring.
+
+    // Allocate 1 page (4096 bytes = 256 TRBs of 16 bytes each)
+    constexpr usz trb_count = 256;
+    constexpr usz command_ring_buffer_size = trb_count * sizeof(xhci_trb);
+    auto command_ring_buffer = Memory::request_memory(command_ring_buffer_size);
+    memset((void*)command_ring_buffer.address, 0, command_ring_buffer_size);
+
+    auto* command_ring = (xhci_trb*)command_ring_buffer.address;
+    uintptr_t command_ring_physical = PhysicalAddress(command_ring_buffer).address;
+
+    // setup the link trb to loop the hardware back around to the first TRB
+    command_ring[trb_count - 1] = xhci_trb{
+        command_ring_physical,
+        0,
+        XHCI_TRB_TYPE_LINK | XHCI_TRB_TOGGLE_CYCLE | XHCI_TRB_CYCLE};
+
+    *crcr() = (command_ring_physical & XHCI_CRCR_BASE) | XHCI_CRCR_RCS;
 
     // Initialize each active interrupter by:
     //
@@ -90,8 +138,42 @@ bool XHCIDriver::init() {
     // - Enable the Interrupter by writing a 1 to the Interrupt Enable (IE)
     //   field of the Interrupter Management register.
 
+    // Event Ring & ERST (Interrupter 0)
+    constexpr usz event_ring_buffer_size = EVENT_RING_TRB_COUNT * sizeof(xhci_trb);
+    auto event_ring_buffer = Memory::request_memory(event_ring_buffer_size);
+    event_ring = (xhci_trb*)event_ring_buffer.address;
+    memset(event_ring, 0, event_ring_buffer_size);
+    uintptr_t event_ring_physical = PhysicalAddress(event_ring_buffer).address;
+
+    auto erst_buffer = Memory::request_memory(64);  // Must be 64-byte aligned
+    memset((void*)erst_buffer.address, 0, 64);
+    auto* erst = (xhci_event_ring_segment_table_entry*)erst_buffer.address;
+    uintptr_t erst_physical = PhysicalAddress(erst_buffer).address;
+
+    erst[0] = {
+        event_ring_physical,
+        EVENT_RING_TRB_COUNT,
+        0};
+
+    // Program Interrupter 0 Runtime Registers (order matters!)
+    *erstsz(0) = 1;
+    *erdp(0) = event_ring_physical;  // EHB (bit 3) = 0
+    *erstba(0) = erst_physical;      // Writing ERSTBA initializes internal hardware state
+
+    // Enable Interrupter 0 (IE = bit 1), clear pending IP (bit 0 = 1)
+    *iman(0) = XHCI_IMAN_IP | XHCI_IMAN_IE;
+
+#ifdef aarch64
+    // Flush caches + barrier before starting controller
+    asm volatile("dsb sy" ::: "memory");
+#endif  // aarch64
+
     // Write USBCMD.RUN = 1 to turn the host controller ON.
     // This operation allows the xHC to begin accepting doorbell references.
+    *usbcmd() |= XHCI_USBCMD_INTERRUPTER_ENABLE | XHCI_USBCMD_RUN;
+    while ((*usbsts() & XHCI_USBSTS_HALTED) != 0) {
+        asm volatile("" ::: "memory");
+    }
 
     // Now we need to listen for port status change events, and initialize
     // connected devices.
@@ -150,5 +232,86 @@ bool XHCIDriver::init() {
     // operations is required to advance the state of the USB device from
     // Address to Configured and xHC Device Slot from Addressed to Configured.
 
-    return false;
+    std::print("[XHCI]: {} ports\n", hardware_max_ports());
+    for (uint8_t port = 0; port < hardware_max_ports(); ++port) {
+        volatile uint32_t* status_register = portsc(port);
+        uint32_t status = *status_register;
+
+        // Ensure Port Power (PP) is on if the controller supports per-port power switching
+        if ((status & XHCI_PORTSC_PP) == 0) {
+            *status_register = (status & ~XHCI_PORTSC_RW1C_MASK) | XHCI_PORTSC_PP;
+            status = *status_register;
+        }
+
+        // Skip empty ports
+        if ((status & XHCI_PORTSC_CCS) == 0) {
+            std::print("  Port {} -- empty\n", port);
+            continue;
+        }
+
+        // Clear any sticky Connect Status Change (CSC) without clobbering other RW1C bits
+        if (status & XHCI_PORTSC_CSC) {
+            *status_register = (status & ~XHCI_PORTSC_RW1C_MASK) | XHCI_PORTSC_CSC;
+            status = *status_register;
+        }
+
+        // status & XHCI_PORTSC_PED == USB 3.0, otherwise USB 2.0
+
+        // Send port reset
+        *status_register = (status & ~XHCI_PORTSC_RW1C_MASK) | XHCI_PORTSC_PR;
+
+        std::print("  Port {} -- reset\n", port);
+    }
+
+    return true;
+}
+
+void XHCIDriver::handle_irq() {
+    // clear interrupt status bit (rw1c)
+    *usbsts() = XHCI_USBSTS_EINT;
+
+    // keep interrupts enabled, but clear the interrupt pending bit (rw1c)
+    *iman(0) = XHCI_IMAN_IE | XHCI_IMAN_IP;
+
+    // Process all pending event TRBs whose cycle bit matches our
+    // `consumer_cycle_state`
+    while (true) {
+        // Make sure we read fresh DMA data written by the controller
+        asm volatile("dsb ld" ::: "memory");
+
+        const xhci_trb& event = event_ring[event_ring_index];
+        uint8_t trb_cycle_bit = event.control & 1u;
+
+        // If the TRB's cycle bit does not match our current Consumer Cycle State,
+        // we have caught up to the controller and there are no more unread events.
+        if (trb_cycle_bit != event_ring_consumer_cycle_state)
+            break;
+
+        uint32_t trb_type = (event.control >> 10) & 0x3fu;
+        uint8_t completion_code = (event.status >> 24) & 0xffu;
+        uint8_t slot_id = (event.control >> 24) & 0xffu;
+
+        std::print(
+            "[xHCI Event]: index={}, type={}, code={}, slot={}\n",
+            event_ring_index,
+            trb_type,
+            completion_code,
+            slot_id);
+
+        // Advance dequeue pointer and toggle Consumer Cycle State on wrap
+        ++event_ring_index;
+        if (event_ring_index == EVENT_RING_TRB_COUNT) {
+            event_ring_index = 0;
+            event_ring_consumer_cycle_state ^= 1u;
+        }
+    }
+
+    // Write the physical address of the NEXT unread event TRB, ORed with
+    // XHCI_ERDP_EHB (Bit 3) to clear busy state
+    uintptr_t next_trb_physical = event_ring_physical + (event_ring_index * sizeof(xhci_trb));
+    *erdp(0) = next_trb_physical | XHCI_ERDP_EHB;
+
+#ifdef aarch64
+    asm volatile("dsb sy" ::: "memory");
+#endif
 }

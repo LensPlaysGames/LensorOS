@@ -21,9 +21,18 @@
 #include <xhci.h>
 
 struct XHCIDriver {
+    static constexpr uint EVENT_RING_TRB_COUNT = 256;
+
     uintptr_t Base;
 
+    uintptr_t event_ring_physical{};
+    xhci_trb* event_ring{};
+    uint event_ring_index{};
+    bool event_ring_consumer_cycle_state{};
+
     bool init();
+
+    void handle_irq();
 
     // capability register
     volatile uint8_t* caplength() {
@@ -59,6 +68,15 @@ struct XHCIDriver {
         return Base + *caplength();
     }
 
+    // capability register
+    volatile uint32_t* rtsoff() {
+        return (volatile uint32_t*)(Base + XHCI_CAPREGOFF_RTSOFF);
+    }
+
+    uintptr_t runtime_base() {
+        return Base + (*rtsoff() & ~0x1fu);
+    }
+
     // operational register
     volatile uint32_t* usbcmd() {
         return (volatile uint32_t*)(operational_base()
@@ -72,6 +90,18 @@ struct XHCIDriver {
     }
 
     // operational register
+    volatile uint32_t* pagesize() {
+        return (volatile uint32_t*)(operational_base()
+                                    + XHCI_OPREGOFF_PAGESIZE);
+    }
+
+    // operational register
+    volatile uint64_t* crcr() {
+        return (volatile uint64_t*)(operational_base()
+                                    + XHCI_OPREGOFF_CRCR);
+    }
+
+    // operational register
     volatile uint64_t* dcbaap() {
         return (volatile uint64_t*)(operational_base()
                                     + XHCI_OPREGOFF_DCBAAP);
@@ -81,5 +111,43 @@ struct XHCIDriver {
     volatile uint32_t* config() {
         return (volatile uint32_t*)(operational_base()
                                     + XHCI_OPREGOFF_CONFIG);
+    }
+
+    // PORTSC register for 0-based port index `port`
+    volatile uint32_t* portsc(size_t port) {
+        return (volatile uint32_t*)(operational_base()
+                                    + 0x400u
+                                    + (0x10u * port)
+                                    + XHCI_PORTREGOFF_STATUS_CONTROL);
+    }
+
+    // runtime register (interrupter n)
+    volatile uint32_t* iman(size_t n = 0) {
+        return (volatile uint32_t*)(runtime_base()
+                                    + XHCI_RTREGOFF_IMAN(n));
+    }
+
+    // runtime register (interrupter n)
+    volatile uint32_t* imod(size_t n = 0) {
+        return (volatile uint32_t*)(runtime_base()
+                                    + XHCI_RTREGOFF_IMOD(n));
+    }
+
+    // runtime register (interrupter n)
+    volatile uint32_t* erstsz(size_t n = 0) {
+        return (volatile uint32_t*)(runtime_base()
+                                    + XHCI_RTREGOFF_ERSTSZ(n));
+    }
+
+    // runtime register (interrupter n)
+    volatile uint64_t* erstba(size_t n = 0) {
+        return (volatile uint64_t*)(runtime_base()
+                                    + XHCI_RTREGOFF_ERSTBA(n));
+    }
+
+    // runtime register (interrupter n)
+    volatile uint64_t* erdp(size_t n = 0) {
+        return (volatile uint64_t*)(runtime_base()
+                                    + XHCI_RTREGOFF_ERDP(n));
     }
 };
