@@ -93,6 +93,8 @@ struct GIC400InterruptController {
             *gicd_icfg(irq / 16) = cfg_val;
         }
 
+        *gicd_igroup(irq / 32) &= ~(uint32_t(1) << (irq % 32));
+
         // Unmask interrupt
         *gicd_isenable(irq / 32) = (uint32_t(1) << (irq % 32));
     }
